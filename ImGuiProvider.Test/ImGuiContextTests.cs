@@ -89,6 +89,30 @@ public class ImGuiContextTests
 	}
 
 	[TestMethod]
+	public void RegisteringTheSameBackendTwiceRunsItsLifecycleOnce()
+	{
+		nint fakeContext = 0x1234;
+		_mockProvider.Setup(p => p.CreateContext()).Returns(fakeContext);
+		Mock<IImGuiBackend> backend = new();
+		backend.Setup(b => b.Initialize()).Returns(true);
+
+		using (ImGuiContext context = new(_mockProvider.Object))
+		{
+			Assert.IsTrue(context.Initialize());
+			context.AddBackend(backend.Object);
+			context.AddBackend(backend.Object);
+			Assert.IsTrue(context.InitializeBackends());
+			context.BeginFrame();
+			context.EndFrame();
+		}
+
+		backend.Verify(b => b.Initialize(), Times.Once);
+		backend.Verify(b => b.NewFrame(), Times.Once);
+		backend.Verify(b => b.RenderDrawData(It.IsAny<nint>()), Times.Once);
+		backend.Verify(b => b.Shutdown(), Times.Once);
+	}
+
+	[TestMethod]
 	public void AddBackend_ThrowsOnNull()
 	{
 		using ImGuiContext context = new(_mockProvider.Object);
