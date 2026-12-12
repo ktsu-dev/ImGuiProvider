@@ -79,8 +79,8 @@ Implementations/HexaNet/HexaNetImGuiProvider.cs <- Hexa.NET.ImGui wrapper
 
 ## Key Dependencies
 
-- **Hexa.NET.ImGui** (2.2.8.4) - Core ImGui bindings
-- **Microsoft.Extensions.DependencyInjection** (9.0.7) - DI framework
+- **Hexa.NET.ImGui** (2.2.9) - Core ImGui bindings
+- **Microsoft.Extensions.DependencyInjection.Abstractions** (11.0.1) - DI registrations; tests use the full container package
 - **Polyfill** (9.7.7) - Cross-framework compatibility (provides `Ensure.NotNull()`)
 - **Moq** (4.20.72) - Test mocking (test project only)
 - Central Package Management via `Directory.Packages.props`
