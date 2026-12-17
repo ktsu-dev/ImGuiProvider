@@ -1,6 +1,6 @@
-## v2.1.2-pre.4 (prerelease)
+## v2.1.2 (patch)
 
-Changes since v2.1.2-pre.3:
+Changes since v2.1.1:
 
-- Bump the microsoft group with 2 updates (dependabot[bot])
+- Keep the DI container dependency in the test project ([@ImmortalWhiteIsBack](https://github.com/ImmortalWhiteIsBack))
 
