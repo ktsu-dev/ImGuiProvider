@@ -1,6 +1,6 @@
-## v2.1.2 (patch)
+## v2.1.3 (patch)
 
-Changes since v2.1.1:
+Changes since v2.1.2:
 
-- Keep the DI container dependency in the test project ([@ImmortalWhiteIsBack](https://github.com/ImmortalWhiteIsBack))
+- ci: call the shared Update SDKs workflow instead of the inline script (#117) (matt-edmondson)
 
