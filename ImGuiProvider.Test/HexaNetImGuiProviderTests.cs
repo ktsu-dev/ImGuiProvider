@@ -899,4 +899,74 @@ public sealed class HexaNetImGuiProviderTests
 			provider.DestroyContext(context);
 		}
 	}
+	/// <summary>
+	/// A .NET caller passes the string's length, a UTF-16 char count. Before
+	/// ktsu-dev/ImGuiProvider#119 it reached cimgui as a UTF-8 byte count, which is smaller when the
+	/// INI holds non-ASCII names, so ImGui parsed a truncated buffer and lost the trailing settings.
+	/// </summary>
+	[TestMethod]
+	[Timeout(30000, CooperativeCancellation = true)]
+	public void LoadIniSettingsFromMemory_NonAsciiNamesWithCharCount_KeepsTrailingSettings()
+	{
+		const string Other = "[Window][Other]\nPos=300,300\nSize=200,100\n";
+
+		// Each of these 30 CJK chars is 3 UTF-8 bytes, so a char count falls 60 bytes short: more
+		// than the whole "Other" section.
+		const string ini = "[Window][設定パネル設定パネル設定パネル設定パネル設定パネル設定パネル]\nPos=10,10\nSize=200,100\n\n" +
+			"[Window][Café]\nPos=20,20\nSize=200,100\n\n" +
+			Other;
+
+		Assert.IsTrue(System.Text.Encoding.UTF8.GetByteCount(ini) - ini.Length > Other.Length, "The char count must fall short of the whole last section to exercise the bug.");
+		StringAssert.Contains(LoadThenSaveIni(provider => provider.LoadIniSettingsFromMemory(ini, (nuint)ini.Length)), "[Window][Other]\nPos=300,300");
+	}
+
+	/// <summary>
+	/// A size shorter than the string loads only that many chars.
+	/// </summary>
+	[TestMethod]
+	[Timeout(30000, CooperativeCancellation = true)]
+	public void LoadIniSettingsFromMemory_SizeShorterThanData_LoadsOnlyThatPrefix()
+	{
+		const string first = "[Window][Café]\nPos=20,20\nSize=200,100\n\n";
+		const string ini = first + "[Window][Other]\nPos=300,300\nSize=200,100\n";
+
+		string saved = LoadThenSaveIni(provider => provider.LoadIniSettingsFromMemory(ini, (nuint)first.Length));
+
+		StringAssert.Contains(saved, "Pos=20,20");
+		Assert.IsFalse(saved.Contains("[Window][Other]", StringComparison.Ordinal), saved);
+	}
+
+	/// <summary>
+	/// A size of zero, or one past the end of the string, loads the whole string.
+	/// </summary>
+	/// <param name="extra">How far past the string's length the size is, or -1 for zero.</param>
+	[TestMethod]
+	[Timeout(30000, CooperativeCancellation = true)]
+	[DataRow(-1)]
+	[DataRow(0)]
+	[DataRow(100)]
+	public void LoadIniSettingsFromMemory_ZeroOrLongSize_LoadsEverything(int extra)
+	{
+		const string ini = "[Window][Café]\nPos=20,20\nSize=200,100\n\n" +
+			"[Window][Other]\nPos=300,300\nSize=200,100\n";
+		nuint size = extra < 0 ? 0 : (nuint)(ini.Length + extra);
+
+		StringAssert.Contains(LoadThenSaveIni(provider => provider.LoadIniSettingsFromMemory(ini, size)), "[Window][Other]\nPos=300,300");
+	}
+
+	private static unsafe string LoadThenSaveIni(Action<HexaNetImGuiProvider> load)
+	{
+		using HexaNetImGuiProvider provider = new();
+		nint context = provider.CreateContext();
+		try
+		{
+			provider.SetCurrentContext(context);
+			load(provider);
+			return provider.SaveIniSettingsToMemory();
+		}
+		finally
+		{
+			provider.DestroyContext(context);
+		}
+	}
 }

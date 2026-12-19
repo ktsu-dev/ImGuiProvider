@@ -1176,7 +1176,15 @@ public unsafe class HexaNetImGuiProvider : IImGuiProvider
 	public void LoadIniSettingsFromDisk(string iniFilename) => ImGui.LoadIniSettingsFromDisk(iniFilename);
 
 	/// <inheritdoc />
-	public void LoadIniSettingsFromMemory(string iniData, nuint iniSize = 0) => ImGui.LoadIniSettingsFromMemory(iniData, iniSize);
+	public void LoadIniSettingsFromMemory(string iniData, nuint iniSize = 0)
+	{
+		// cimgui reads its size as a UTF-8 byte count, but this API takes a string, so iniSize counts
+		// chars. Slice the string to that many chars and pass 0, so ImGui measures the marshalled
+		// UTF-8 itself instead of parsing a truncated buffer when the INI holds non-ASCII text.
+		Ensure.NotNull(iniData);
+		string data = iniSize == 0 || iniSize >= (nuint)iniData.Length ? iniData : iniData[..(int)iniSize];
+		ImGui.LoadIniSettingsFromMemory(data, 0);
+	}
 
 	/// <inheritdoc />
 	public void SaveIniSettingsToDisk(string iniFilename) => ImGui.SaveIniSettingsToDisk(iniFilename);
