@@ -1875,7 +1875,11 @@ public interface IImGuiProvider : IDisposable
 	/// Call after CreateContext() and before first call to NewFrame()
 	/// </summary>
 	/// <param name="iniData">INI data</param>
-	/// <param name="iniSize">INI data size</param>
+	/// <param name="iniSize">
+	/// How many chars of <paramref name="iniData"/> to load, counted in UTF-16 chars like
+	/// <see cref="string.Length"/>, not UTF-8 bytes. 0, or a value at least the string's length,
+	/// loads the whole string.
+	/// </param>
 	public void LoadIniSettingsFromMemory(string iniData, nuint iniSize = 0);
 
 	/// <summary>
