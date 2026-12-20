@@ -693,7 +693,7 @@ public sealed class HexaNetImGuiProviderTests
 
 	[TestMethod]
 	[Timeout(30000, CooperativeCancellation = true)]
-	public unsafe void TextColored_DrawsInTheGivenColourAndRestoresTheStyle()
+	public void TextColored_DrawsInTheGivenColourAndRestoresTheStyle()
 	{
 		Vector4 red = new(1, 0, 0, 1);
 		uint expected = ImGui.ColorConvertFloat4ToU32(red);
@@ -710,7 +710,7 @@ public sealed class HexaNetImGuiProviderTests
 
 	[TestMethod]
 	[Timeout(30000, CooperativeCancellation = true)]
-	public unsafe void TextDisabled_DrawsInTheDisabledColour()
+	public void TextDisabled_DrawsInTheDisabledColour()
 	{
 		uint expected = 0;
 		uint[] colours = ImageVertexColoursAfter(provider =>
