@@ -142,31 +142,95 @@ public unsafe class HexaNetImGuiProvider : IImGuiProvider
 	/// <inheritdoc />
 	public void ShowUserGuide() => ImGui.ShowUserGuide();
 
-	/// <summary>
-	/// Escapes <c>%</c> so text passed to one of cimgui's printf-style entry points is drawn verbatim.
-	/// The provider's text methods take no format arguments, so an unescaped <c>%</c> would make
-	/// cimgui's <c>vsnprintf</c> read varargs that were never passed.
-	/// </summary>
-	private static string EscapeFormat(string? text) => text?.Replace("%", "%%", StringComparison.Ordinal) ?? string.Empty;
+	// The text methods take no format arguments, so none of them goes through one of cimgui's
+	// printf-style entry points: those format into ImGui's 3072-byte temporary buffer and silently
+	// drop the rest (#89), and would read missing varargs for any '%' in the text (#61). Each is
+	// composed from TextUnformatted, or the unformatted behaviour beneath it, instead.
 
 	// Basic Widgets - Text
 	/// <inheritdoc />
 	public void Text(string text) => ImGui.TextUnformatted(text);
 
 	/// <inheritdoc />
-	public void TextColored(Vector4 color, string text) => ImGui.TextColored(color, EscapeFormat(text));
+	public void TextColored(Vector4 color, string text)
+	{
+		ImGui.PushStyleColor(ImGuiCol.Text, color);
+		ImGui.TextUnformatted(text ?? string.Empty);
+		ImGui.PopStyleColor();
+	}
 
 	/// <inheritdoc />
-	public void TextDisabled(string text) => ImGui.TextDisabled(EscapeFormat(text));
+	public void TextDisabled(string text) => TextColored(ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled], text);
 
 	/// <inheritdoc />
-	public void TextWrapped(string text) => ImGui.TextWrapped(EscapeFormat(text));
+	public void TextWrapped(string text)
+	{
+		// As ImGui's own TextWrapped: wrap at the window edge unless a wrap position is already active.
+		bool needBackup = ImGuiP.GetCurrentWindow().DC.TextWrapPos < 0f;
+		if (needBackup)
+		{
+			ImGui.PushTextWrapPos(0f);
+		}
+
+		ImGui.TextUnformatted(text ?? string.Empty);
+
+		if (needBackup)
+		{
+			ImGui.PopTextWrapPos();
+		}
+	}
 
 	/// <inheritdoc />
-	public void BulletText(string text) => ImGui.BulletText(EscapeFormat(text));
+	public void BulletText(string text)
+	{
+		// Bullet() ends on the same line, so the text follows it.
+		ImGui.Bullet();
+		ImGui.TextUnformatted(text ?? string.Empty);
+	}
 
 	/// <inheritdoc />
-	public void LabelText(string label, string text) => ImGui.LabelText(label, EscapeFormat(text));
+	public void LabelText(string label, string text)
+	{
+		// ImGui's LabelText layout, drawing the value without formatting it.
+		ImGuiWindowPtr window = ImGuiP.GetCurrentWindow();
+		if (window.SkipItems)
+		{
+			return;
+		}
+
+		label ??= string.Empty;
+		text ??= string.Empty;
+		ImGuiStylePtr style = ImGui.GetStyle();
+		float width = ImGui.CalcItemWidth();
+		Vector2 valueSize = ImGui.CalcTextSize(text);
+		Vector2 labelSize = ImGui.CalcTextSize(label, true);
+		Vector2 pos = window.DC.CursorPos;
+		ImRect valueBox = new() { Min = pos, Max = pos + new Vector2(width, valueSize.Y + (style.FramePadding.Y * 2)) };
+		ImRect totalBox = new()
+		{
+			Min = pos,
+			Max = pos + new Vector2(
+				width + (labelSize.X > 0f ? style.ItemInnerSpacing.X + labelSize.X : 0f),
+				Math.Max(valueSize.Y, labelSize.Y) + (style.FramePadding.Y * 2)),
+		};
+
+		ImGuiP.ItemSize(totalBox, style.FramePadding.Y);
+		if (!ImGuiP.ItemAdd(totalBox, 0))
+		{
+			return;
+		}
+
+		byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(text);
+		fixed (byte* begin = utf8)
+		{
+			Vector2 align = Vector2.Zero;
+			ImGuiP.RenderTextClipped(valueBox.Min + style.FramePadding, valueBox.Max, begin, begin + utf8.Length, &valueSize, align);
+		}
+		if (labelSize.X > 0f)
+		{
+			ImGuiP.RenderText(new Vector2(valueBox.Max.X + style.ItemInnerSpacing.X, valueBox.Min.Y + style.FramePadding.Y), label);
+		}
+	}
 
 	// Basic Widgets - Buttons
 	/// <inheritdoc />
@@ -424,10 +488,10 @@ public unsafe class HexaNetImGuiProvider : IImGuiProvider
 	public bool TreeNode(string label) => ImGui.TreeNode(label);
 
 	/// <inheritdoc />
-	public bool TreeNode(string strId, string fmt) => ImGui.TreeNode(strId, EscapeFormat(fmt));
+	public bool TreeNode(string strId, string fmt) => TreeNodeUnformatted(ImGui.GetID(strId), 0, fmt);
 
 	/// <inheritdoc />
-	public bool TreeNode(void* ptrId, string fmt) => ImGui.TreeNode(ptrId, EscapeFormat(fmt));
+	public bool TreeNode(void* ptrId, string fmt) => TreeNodeUnformatted(ImGui.GetID(ptrId), 0, fmt);
 
 	/// <inheritdoc />
 	public bool TreeNodeExtended(string label, int flags = 0) =>
@@ -435,11 +499,17 @@ public unsafe class HexaNetImGuiProvider : IImGuiProvider
 
 	/// <inheritdoc />
 	public bool TreeNodeExtended(string strId, int flags, string fmt) =>
-		ImGui.TreeNodeEx(strId, (ImGuiTreeNodeFlags)flags, EscapeFormat(fmt));
+		TreeNodeUnformatted(ImGui.GetID(strId), (ImGuiTreeNodeFlags)flags, fmt);
 
 	/// <inheritdoc />
 	public bool TreeNodeExtended(void* ptrId, int flags, string fmt) =>
-		ImGui.TreeNodeEx(ptrId, (ImGuiTreeNodeFlags)flags, EscapeFormat(fmt));
+		TreeNodeUnformatted(ImGui.GetID(ptrId), (ImGuiTreeNodeFlags)flags, fmt);
+
+	/// <summary>
+	/// ImGui's TreeNodeEx for an id and a label, drawing the label without formatting it.
+	/// </summary>
+	private static bool TreeNodeUnformatted(uint id, ImGuiTreeNodeFlags flags, string label) =>
+		!ImGuiP.GetCurrentWindow().SkipItems && ImGuiP.TreeNodeBehavior(id, flags, label ?? string.Empty);
 
 	/// <inheritdoc />
 	public void TreePop() => ImGui.TreePop();
@@ -517,7 +587,17 @@ public unsafe class HexaNetImGuiProvider : IImGuiProvider
 	public void EndTooltip() => ImGui.EndTooltip();
 
 	/// <inheritdoc />
-	public void SetTooltip(string text) => ImGui.SetTooltip(EscapeFormat(text));
+	public void SetTooltip(string text)
+	{
+		// As ImGui's own SetTooltip, this replaces any tooltip already set this frame.
+		if (!ImGuiP.BeginTooltipEx(ImGuiTooltipFlags.OverridePrevious, ImGuiWindowFlags.None))
+		{
+			return;
+		}
+
+		ImGui.TextUnformatted(text ?? string.Empty);
+		ImGui.EndTooltip();
+	}
 
 	// Popups, Modals
 	/// <inheritdoc />
