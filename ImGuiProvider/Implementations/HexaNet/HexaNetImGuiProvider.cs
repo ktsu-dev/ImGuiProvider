@@ -220,12 +220,8 @@ public unsafe class HexaNetImGuiProvider : IImGuiProvider
 			return;
 		}
 
-		byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(text);
-		fixed (byte* begin = utf8)
-		{
-			Vector2 align = Vector2.Zero;
-			ImGuiP.RenderTextClipped(valueBox.Min + style.FramePadding, valueBox.Max, begin, begin + utf8.Length, &valueSize, align);
-		}
+		// A null end makes ImGui read the text up to its terminator, so no end pointer is computed here.
+		ImGuiP.RenderTextClipped(valueBox.Min + style.FramePadding, valueBox.Max, text, (byte*)null, &valueSize, Vector2.Zero);
 		if (labelSize.X > 0f)
 		{
 			ImGuiP.RenderText(new Vector2(valueBox.Max.X + style.ItemInnerSpacing.X, valueBox.Min.Y + style.FramePadding.Y), label);
