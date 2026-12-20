@@ -145,9 +145,11 @@ public class ImGuiContext(IImGuiProvider provider) : IDisposable
 
 		_provider.SetCurrentContext(Context);
 
-		// Call NewFrame on all backends first
+		// Call NewFrame on all backends first. Each is pointed at this context first: a backend's
+		// native module has a current context of its own, which another context may have moved (#110).
 		foreach (IImGuiBackend backend in _backends)
 		{
+			backend.SetCurrentContext(Context);
 			backend.NewFrame();
 		}
 
@@ -176,6 +178,7 @@ public class ImGuiContext(IImGuiProvider provider) : IDisposable
 		// Render with all backends
 		foreach (IImGuiBackend backend in _backends)
 		{
+			backend.SetCurrentContext(Context);
 			backend.RenderDrawData(drawData);
 		}
 
@@ -213,7 +216,9 @@ public class ImGuiContext(IImGuiProvider provider) : IDisposable
 	/// Backends shut down through the current ImGui context, like BeginFrame and EndFrame talk to
 	/// it, so disposing this context while another one on the shared provider was current used to
 	/// tear down that one's backend state. Whichever other context was current is current again
-	/// afterwards.
+	/// afterwards. A backend's native module has a current context of its own, so each backend is
+	/// pointed at this context to shut down, and then at that other context, or at none, so that
+	/// no backend is left on the destroyed one (#110).
 	/// </summary>
 	private void ShutdownBackendsAndDestroyContext()
 	{
@@ -227,8 +232,15 @@ public class ImGuiContext(IImGuiProvider provider) : IDisposable
 
 		// Detach the backends. They are not disposed: their owner, usually the DI container,
 		// disposes them, and disposing them here as well disposed each one twice.
-		foreach (IImGuiBackend backend in _backends)
+		nint restored = previous != destroyed ? previous : nint.Zero;
+		List<IImGuiBackend> detached = [.. _backends];
+		foreach (IImGuiBackend backend in detached)
 		{
+			if (destroyed != nint.Zero)
+			{
+				backend.SetCurrentContext(destroyed);
+			}
+
 			backend.Shutdown();
 		}
 		_backends.Clear();
@@ -237,6 +249,11 @@ public class ImGuiContext(IImGuiProvider provider) : IDisposable
 		if (destroyed == nint.Zero)
 		{
 			return;
+		}
+
+		foreach (IImGuiBackend backend in detached)
+		{
+			backend.SetCurrentContext(restored);
 		}
 
 		// Destroy the native context, which is the only thing this object created. The provider
