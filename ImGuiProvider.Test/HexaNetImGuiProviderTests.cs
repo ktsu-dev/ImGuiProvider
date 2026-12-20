@@ -688,6 +688,229 @@ public sealed class HexaNetImGuiProviderTests
 			}
 		});
 
+	/// <summary>
+	/// Every text method, each drawing one string. Before ktsu-dev/ImGuiProvider#89 all but
+	/// <see cref="IImGuiProvider.Text"/> went through cimgui's printf-style entry points, which format
+	/// into ImGui's 3072-byte temporary buffer and silently drop the rest.
+	/// </summary>
+	public static IEnumerable<object[]> TextMethods =>
+	[
+		["Text"],
+		["TextColored"],
+		["TextDisabled"],
+		["TextWrapped"],
+		["BulletText"],
+		["LabelText"],
+		["SetTooltip"],
+		["TreeNode"],
+		["TreeNodePtr"],
+		["TreeNodeExtended"],
+		["TreeNodeExtendedPtr"],
+	];
+
+	[TestMethod]
+	[Timeout(30000, CooperativeCancellation = true)]
+	[DynamicData(nameof(TextMethods))]
+	public void TextMethod_DrawsTextLongerThanImGuisTempBuffer(string method)
+	{
+		const int lineLength = 99;
+		const int longLines = 40;
+		const int shortLines = 20;
+		string line = new string('x', lineLength) + "\n";
+		string longText = string.Concat(Enumerable.Repeat(line, longLines));
+		string shortText = string.Concat(Enumerable.Repeat(line, shortLines));
+		Assert.IsGreaterThan(3072, longText.Length, "The long text must not fit ImGui's temporary buffer.");
+		Assert.IsLessThan(3072, shortText.Length, "The short text must fit ImGui's temporary buffer.");
+
+		Action<HexaNetImGuiProvider, string> draw = TextMethodDraw(method);
+		int longVertices = RenderedVertexCountInLargeWindow(provider => draw(provider, longText));
+		int shortVertices = RenderedVertexCountInLargeWindow(provider => draw(provider, shortText));
+
+		// Each 'x' is one quad of four vertices, so the extra lines must add exactly their glyphs.
+		Assert.AreEqual((longLines - shortLines) * lineLength * 4, longVertices - shortVertices);
+	}
+
+	[TestMethod]
+	[Timeout(30000, CooperativeCancellation = true)]
+	public void TextWrapped_WrapsAtTheWindowEdge()
+	{
+		string text = string.Join(' ', Enumerable.Repeat("word", 200));
+
+		Assert.IsGreaterThan(
+			ItemHeight(provider => provider.Text(text)),
+			ItemHeight(provider => provider.TextWrapped(text)));
+	}
+
+	[TestMethod]
+	[Timeout(30000, CooperativeCancellation = true)]
+	public void TextWrapped_KeepsAnActiveWrapPosition()
+	{
+		string text = string.Join(' ', Enumerable.Repeat("word", 40));
+
+		float narrow = ItemHeight(provider =>
+		{
+			ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + 100);
+			provider.TextWrapped(text);
+			ImGui.PopTextWrapPos();
+		});
+
+		Assert.IsGreaterThan(ItemHeight(provider => provider.TextWrapped(text)), narrow);
+	}
+
+	[TestMethod]
+	[Timeout(30000, CooperativeCancellation = true)]
+	public void TextColored_DrawsInTheGivenColourAndRestoresTheStyle()
+	{
+		Vector4 red = new(1, 0, 0, 1);
+		uint expected = ImGui.ColorConvertFloat4ToU32(red);
+		uint[] colours = ImageVertexColoursAfter(provider =>
+		{
+			Vector4 before = ImGui.GetStyle().Colors[(int)ImGuiCol.Text];
+			provider.TextColored(red, "x");
+			Assert.AreEqual(before, ImGui.GetStyle().Colors[(int)ImGuiCol.Text], "The text colour was not restored.");
+		});
+
+		Assert.IsNotEmpty(colours);
+		Assert.IsTrue(colours.All(c => c == expected), "The text was not drawn in the given colour.");
+	}
+
+	[TestMethod]
+	[Timeout(30000, CooperativeCancellation = true)]
+	public void TextDisabled_DrawsInTheDisabledColour()
+	{
+		uint expected = 0;
+		uint[] colours = ImageVertexColoursAfter(provider =>
+		{
+			expected = ImGui.GetColorU32(ImGuiCol.TextDisabled);
+			provider.TextDisabled("x");
+		});
+
+		Assert.IsNotEmpty(colours);
+		Assert.IsTrue(colours.All(c => c == expected), "The text was not drawn in the disabled colour.");
+	}
+
+	[TestMethod]
+	[Timeout(30000, CooperativeCancellation = true)]
+	public void TreeNode_WithId_IsKeyedByTheIdNotTheText()
+	{
+		bool openedA = false;
+		bool openedB = false;
+		RenderedVertexCountInLargeWindow(provider =>
+		{
+			ImGui.GetStateStorage().SetInt(ImGui.GetID("node"), 1);
+			openedA = provider.TreeNode("node", "first label");
+			if (openedA)
+			{
+				provider.TreePop();
+			}
+
+			openedB = provider.TreeNodeExtended("node", 0, "second label");
+			if (openedB)
+			{
+				provider.TreePop();
+			}
+		});
+
+		Assert.IsTrue(openedA, "TreeNode did not use the id's open state.");
+		Assert.IsTrue(openedB, "TreeNodeExtended did not use the id's open state.");
+	}
+
+	private static unsafe Action<HexaNetImGuiProvider, string> TextMethodDraw(string method)
+	{
+		static void Node(bool open)
+		{
+			if (open)
+			{
+				ImGui.TreePop();
+			}
+		}
+
+		return method switch
+		{
+			"Text" => (p, t) => p.Text(t),
+			"TextColored" => (p, t) => p.TextColored(Vector4.One, t),
+			"TextDisabled" => (p, t) => p.TextDisabled(t),
+			"TextWrapped" => (p, t) => p.TextWrapped(t),
+			"BulletText" => (p, t) => p.BulletText(t),
+			"LabelText" => (p, t) => p.LabelText("label", t),
+			"SetTooltip" => (p, t) => p.SetTooltip(t),
+			"TreeNode" => (p, t) => Node(p.TreeNode("node", t)),
+			"TreeNodePtr" => (p, t) => Node(p.TreeNode((void*)1, t)),
+			"TreeNodeExtended" => (p, t) => Node(p.TreeNodeExtended("node", 0, t)),
+			"TreeNodeExtendedPtr" => (p, t) => Node(p.TreeNodeExtended((void*)1, 0, t)),
+			_ => throw new ArgumentOutOfRangeException(nameof(method), method, null),
+		};
+	}
+
+	/// <summary>
+	/// Runs <paramref name="draw"/> for two frames in a window large enough that nothing it draws is
+	/// clipped, and returns how many vertices the second frame rendered. The second frame lets an
+	/// auto-sized window such as a tooltip appear.
+	/// </summary>
+	private static int RenderedVertexCountInLargeWindow(Action<HexaNetImGuiProvider> draw)
+	{
+		using HexaNetImGuiProvider provider = new();
+		nint context = provider.CreateContext();
+		try
+		{
+			provider.SetCurrentContext(context);
+			ImGuiIOPtr io = ImGui.GetIO();
+			io.DisplaySize = new Vector2(4000, 4000);
+			io.DeltaTime = 1f / 60f;
+			io.BackendFlags |= ImGuiBackendFlags.RendererHasTextures;
+
+			int vertices = 0;
+			for (int frame = 0; frame < 2; frame++)
+			{
+				provider.NewFrame();
+				ImGui.SetNextWindowPos(Vector2.Zero);
+				ImGui.SetNextWindowSize(new Vector2(1800, 1800));
+				provider.Begin("window");
+				draw(provider);
+				provider.EndWindow();
+				ImGui.Render();
+				vertices = ImGui.GetDrawData().TotalVtxCount;
+			}
+
+			return vertices;
+		}
+		finally
+		{
+			provider.DestroyContext(context);
+		}
+	}
+
+	/// <summary>
+	/// Runs one frame in a 400 pixel wide window and returns the height of the last item <paramref name="draw"/> submitted.
+	/// </summary>
+	private static float ItemHeight(Action<HexaNetImGuiProvider> draw)
+	{
+		using HexaNetImGuiProvider provider = new();
+		nint context = provider.CreateContext();
+		try
+		{
+			provider.SetCurrentContext(context);
+			ImGuiIOPtr io = ImGui.GetIO();
+			io.DisplaySize = new Vector2(800, 600);
+			io.DeltaTime = 1f / 60f;
+			io.BackendFlags |= ImGuiBackendFlags.RendererHasTextures;
+
+			provider.NewFrame();
+			ImGui.SetNextWindowSize(new Vector2(400, 400));
+			provider.Begin("window");
+			draw(provider);
+			float height = ImGui.GetItemRectSize().Y;
+			provider.EndWindow();
+			ImGui.Render();
+
+			return height;
+		}
+		finally
+		{
+			provider.DestroyContext(context);
+		}
+	}
+
 	[TestMethod]
 	[Timeout(30000, CooperativeCancellation = true)]
 	public unsafe void PushFont_DrawsThePushedFontAtItsOwnSize()
