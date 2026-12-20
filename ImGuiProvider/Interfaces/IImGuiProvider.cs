@@ -2078,7 +2078,10 @@ public interface IImGuiProvider : IDisposable
 	/// <param name="sizePixels">Font size in pixels</param>
 	/// <param name="fontCfg">Font configuration pointer (optional)</param>
 	/// <param name="glyphRanges">Glyph ranges pointer (optional): zero-terminated pairs of 32-bit ImWchar code points, which must stay valid until the atlas is built</param>
-	/// <returns>Font pointer</returns>
+	/// <returns>Font pointer, or zero when the file is not a font ImGui can read</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="filename"/> is null.</exception>
+	/// <exception cref="ArgumentException"><paramref name="filename"/> is empty.</exception>
+	/// <exception cref="FileNotFoundException">No file exists at <paramref name="filename"/>.</exception>
 	public unsafe nint AddFontFromFileTTF(string filename, float sizePixels, nint fontCfg = 0, uint* glyphRanges = null);
 
 	/// <summary>
@@ -2089,7 +2092,9 @@ public interface IImGuiProvider : IDisposable
 	/// <param name="sizePixels">Font size in pixels</param>
 	/// <param name="fontCfg">Font configuration pointer (optional). It is copied, not modified; its <c>FontDataOwnedByAtlas</c> is ignored because the atlas always owns the copy it is given.</param>
 	/// <param name="glyphRanges">Glyph ranges pointer (optional): zero-terminated pairs of 32-bit ImWchar code points, which must stay valid until the atlas is built</param>
-	/// <returns>Font pointer</returns>
+	/// <returns>Font pointer, or zero when the data is not a font ImGui can read</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="fontData"/> is null.</exception>
+	/// <exception cref="ArgumentOutOfRangeException"><paramref name="fontDataSize"/> is 100 or less, the smallest size ImGui accepts.</exception>
 	public unsafe nint AddFontFromMemoryTTF(byte* fontData, int fontDataSize, float sizePixels, nint fontCfg = 0, uint* glyphRanges = null);
 
 	/// <summary>
