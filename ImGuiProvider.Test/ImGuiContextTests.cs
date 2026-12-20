@@ -460,6 +460,7 @@ public class ImGuiContextTests
 		ImGuiContext context = new(_mockProvider.Object);
 		context.Initialize();
 		context.AddBackend(mockBackend.Object);
+		context.AddBackend(mockBackend.Object);
 		Assert.IsTrue(context.InitializeBackends());
 
 		_mockProvider.Invocations.Clear();
@@ -468,6 +469,11 @@ public class ImGuiContextTests
 		mockBackend.Verify(b => b.Shutdown(), Times.Once);
 		_mockProvider.Verify(p => p.SetCurrentContext(fakeContext), Times.Once);
 		mockBackend.Verify(b => b.Dispose(), Times.Never);
+
+		context.BeginFrame();
+		context.EndFrame();
+		mockBackend.Verify(b => b.NewFrame(), Times.Never);
+		mockBackend.Verify(b => b.RenderDrawData(It.IsAny<nint>()), Times.Never);
 
 		context.Dispose();
 
