@@ -620,12 +620,20 @@ public unsafe class HexaNetImGuiProvider : IImGuiProvider
 	/// <remarks>
 	/// <see cref="ImGui.GetFont()"/> is the font that is current right now: null before the first
 	/// frame, and the pushed font inside a <see cref="PushFont"/> scope. The default is
-	/// <c>io.FontDefault</c>, or the first font in the atlas when that is unset.
+	/// <c>io.FontDefault</c>, or the first font in the atlas when that is unset. Both are read
+	/// directly: <c>ImGuiP.GetDefaultFont()</c> builds the atlas, and adds ProggyClean when the atlas
+	/// holds no font, so a font loaded after the call would not become the default (#111).
 	/// </remarks>
 	public nint GetDefaultFont()
 	{
-		ImFontPtr font = ImGuiP.GetDefaultFont();
-		return (nint)font.Handle;
+		ImGuiIOPtr io = ImGui.GetIO();
+		if (io.FontDefault.Handle != null)
+		{
+			return (nint)io.FontDefault.Handle;
+		}
+
+		ImFontAtlasPtr atlas = io.Fonts;
+		return atlas.Fonts.Size > 0 ? (nint)atlas.Fonts[0].Handle : 0;
 	}
 
 	/// <inheritdoc />
