@@ -710,6 +710,56 @@ public sealed class HexaNetImGuiProviderTests
 	}
 
 	/// <summary>
+	/// Before ktsu-dev/ImGuiProvider#111 <see cref="IImGuiProvider.GetDefaultFont"/> called
+	/// <c>ImGuiP.GetDefaultFont()</c>, which builds the atlas and adds ProggyClean when it holds no
+	/// font yet. Asking for the default font before loading the app's font then made ProggyClean
+	/// the font every window drew in.
+	/// </summary>
+	[TestMethod]
+	[Timeout(30000, CooperativeCancellation = true)]
+	public unsafe void GetDefaultFont_OnAFreshContext_ReturnsZeroAndAddsNoFont()
+	{
+		using HexaNetImGuiProvider provider = new();
+		nint context = provider.CreateContext();
+		try
+		{
+			provider.SetCurrentContext(context);
+			ImGuiIOPtr io = ImGui.GetIO();
+			io.DisplaySize = new Vector2(800, 600);
+			io.DeltaTime = 1f / 60f;
+			io.BackendFlags |= ImGuiBackendFlags.RendererHasTextures;
+
+			Assert.AreEqual(0, provider.GetDefaultFont(), "A context with no font has no default font.");
+			Assert.AreEqual(0, io.Fonts.Fonts.Size, "Asking for the default font added one.");
+
+			ImFontConfigPtr config = ImGui.ImFontConfig();
+			nint appFont;
+			try
+			{
+				config.SizePixels = 20f;
+				appFont = provider.AddFontDefault((nint)config.Handle);
+			}
+			finally
+			{
+				config.Destroy();
+			}
+
+			Assert.AreEqual(appFont, provider.GetDefaultFont(), "The first font added is the default.");
+
+			provider.NewFrame();
+			provider.Begin("window");
+			Assert.AreEqual(appFont, (nint)ImGui.GetFont().Handle, "The font added after the call is not the frame's font.");
+			Assert.AreEqual(20f, ImGui.GetFontSize());
+			provider.EndWindow();
+			ImGui.Render();
+		}
+		finally
+		{
+			provider.DestroyContext(context);
+		}
+	}
+
+	/// <summary>
 	/// An explicit <c>io.FontDefault</c> wins over the first font in the atlas.
 	/// </summary>
 	[TestMethod]
