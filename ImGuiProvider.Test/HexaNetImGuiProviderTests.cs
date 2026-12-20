@@ -71,6 +71,72 @@ public sealed class HexaNetImGuiProviderTests
 		}
 	}
 
+	/// <summary>
+	/// Before ktsu-dev/ImGuiProvider#118 a missing font file reached ImGui, whose assertion aborted
+	/// the test host with no managed exception to catch.
+	/// </summary>
+	[TestMethod]
+	[Timeout(30000, CooperativeCancellation = true)]
+	public unsafe void AddFontFromFileTTF_MissingFile_ThrowsAndAddsNoFont()
+	{
+		string missing = Path.Combine(AppContext.BaseDirectory, "Fonts", "DoesNotExist.ttf");
+
+		AssertRefusedWithoutAddingAFont<FileNotFoundException>(provider => provider.AddFontFromFileTTF(missing, 16f));
+	}
+
+	[TestMethod]
+	[Timeout(30000, CooperativeCancellation = true)]
+	public unsafe void AddFontFromFileTTF_EmptyPath_ThrowsAndAddsNoFont() =>
+		AssertRefusedWithoutAddingAFont<ArgumentException>(provider => provider.AddFontFromFileTTF(string.Empty, 16f));
+
+	/// <summary>
+	/// Before ktsu-dev/ImGuiProvider#118 a size ImGui rejects aborted the test host through its
+	/// assertion, and a negative size reached <c>MemAlloc</c> and the copy before that.
+	/// </summary>
+	/// <param name="fontDataSize">The size passed with a buffer that really is that large, when positive.</param>
+	[TestMethod]
+	[Timeout(30000, CooperativeCancellation = true)]
+	[DataRow(0)]
+	[DataRow(100)]
+	[DataRow(-1)]
+	public void AddFontFromMemoryTTF_SizeImGuiRejects_ThrowsAndAddsNoFont(int fontDataSize)
+	{
+		byte[] data = new byte[Math.Max(fontDataSize, 1)];
+
+		AssertRefusedWithoutAddingAFont<ArgumentOutOfRangeException>(provider => AddFontFromMemory(provider, data, fontDataSize));
+	}
+
+	[TestMethod]
+	[Timeout(30000, CooperativeCancellation = true)]
+	public void AddFontFromMemoryTTF_NullData_ThrowsAndAddsNoFont() =>
+		AssertRefusedWithoutAddingAFont<ArgumentNullException>(provider => AddFontFromMemory(provider, null, 1000));
+
+	private static unsafe void AddFontFromMemory(HexaNetImGuiProvider provider, byte[]? data, int fontDataSize)
+	{
+		fixed (byte* p = data)
+		{
+			provider.AddFontFromMemoryTTF(p, fontDataSize, 16f);
+		}
+	}
+
+	private static void AssertRefusedWithoutAddingAFont<TException>(Action<HexaNetImGuiProvider> addFont)
+		where TException : Exception
+	{
+		using HexaNetImGuiProvider provider = new();
+		nint context = provider.CreateContext();
+		try
+		{
+			provider.SetCurrentContext(context);
+
+			Assert.ThrowsExactly<TException>(() => addFont(provider));
+			Assert.AreEqual(0, ImGui.GetIO().Fonts.Sources.Size, "A font source was added.");
+		}
+		finally
+		{
+			provider.DestroyContext(context);
+		}
+	}
+
 	private static unsafe void AssertFontDataIsAtlasOwnedCopy(nint fontCfg)
 	{
 		byte[] ttf = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fonts", "ProggyClean.ttf"));

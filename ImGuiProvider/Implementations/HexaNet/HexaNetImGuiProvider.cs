@@ -616,6 +616,12 @@ public unsafe class HexaNetImGuiProvider : IImGuiProvider
 	}
 
 	// Font Management Implementation
+
+	/// <summary>
+	/// The size ImGui's <c>AddFontFromMemoryTTF</c> asserts the font data exceeds.
+	/// </summary>
+	private const int MinimumFontDataSize = 100;
+
 	/// <inheritdoc />
 	/// <remarks>
 	/// <see cref="ImGui.GetFont()"/> is the font that is current right now: null before the first
@@ -636,8 +642,18 @@ public unsafe class HexaNetImGuiProvider : IImGuiProvider
 	}
 
 	/// <inheritdoc />
+	/// <remarks>
+	/// ImGui reports a file it cannot open with an assertion, which aborts the process in the native
+	/// build, so the file is checked here first (#118).
+	/// </remarks>
 	public nint AddFontFromFileTTF(string filename, float sizePixels, nint fontCfg = 0, uint* glyphRanges = null)
 	{
+		ArgumentException.ThrowIfNullOrEmpty(filename);
+		if (!File.Exists(filename))
+		{
+			throw new FileNotFoundException("The font file does not exist.", filename);
+		}
+
 		ImFontAtlasPtr atlas = ImGui.GetIO().Fonts;
 		ImFontConfigPtr config = fontCfg != 0 ? new((ImFontConfig*)fontCfg) : new();
 		ImFontPtr font = atlas.AddFontFromFileTTF(filename, sizePixels, config, glyphRanges);
@@ -651,9 +667,21 @@ public unsafe class HexaNetImGuiProvider : IImGuiProvider
 	/// therefore made it free GC memory, and read that memory after the caller unpinned it. The
 	/// atlas is given a copy in ImGui's allocator instead, always marked as atlas-owned, so the
 	/// caller's buffer only has to live for this call. The caller's config is copied, not modified.
+	/// ImGui asserts, aborting the process, on a size of 100 bytes or less, and a negative size
+	/// would reach the allocation first, so both are refused before anything is allocated (#118).
 	/// </remarks>
 	public nint AddFontFromMemoryTTF(byte* fontData, int fontDataSize, float sizePixels, nint fontCfg = 0, uint* glyphRanges = null)
 	{
+		// Ensure.NotNull takes a reference type, which a pointer is not.
+#pragma warning disable KTSU0004
+		if (fontData == null)
+		{
+			throw new ArgumentNullException(nameof(fontData));
+		}
+#pragma warning restore KTSU0004
+
+		ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(fontDataSize, MinimumFontDataSize);
+
 		ImFontAtlasPtr atlas = ImGui.GetIO().Fonts;
 
 		ImFontConfig config;
