@@ -341,6 +341,116 @@ public class ImGuiContextTests
 	}
 
 	/// <summary>
+	/// Two contexts on one provider whose backends share one native module, which, like the
+	/// Hexa.NET.ImGui backends, has a single current context of its own that
+	/// <see cref="IImGuiBackend.SetCurrentContext"/> sets. Before ktsu-dev/ImGuiProvider#110 only
+	/// InitializeBackends and RemoveBackend pointed the backends at their context, so after B was
+	/// initialized A's frames and A's shutdown ran against B.
+	/// </summary>
+	private sealed class TwoContextsSharingABackendModule
+	{
+		public const nint A = 0x1000;
+		public const nint B = 0x2000;
+
+		public nint ProviderCurrent { get; private set; }
+		public nint BackendModuleCurrent { get; private set; }
+		public List<(string Call, nint Context)> CallsOfA { get; } = [];
+		public ImGuiContext ContextA { get; }
+		public ImGuiContext ContextB { get; }
+
+		public TwoContextsSharingABackendModule(Mock<IImGuiProvider> provider)
+		{
+			provider.SetupSequence(p => p.CreateContext()).Returns(A).Returns(B);
+			provider.Setup(p => p.GetCurrentContext()).Returns(() => ProviderCurrent);
+			provider.Setup(p => p.SetCurrentContext(It.IsAny<nint>())).Callback<nint>(c => ProviderCurrent = c);
+			provider.Setup(p => p.DestroyContext(It.IsAny<nint>())).Callback<nint>(c =>
+			{
+				if (ProviderCurrent == c)
+				{
+					ProviderCurrent = nint.Zero;
+				}
+			});
+
+			ContextA = new(provider.Object);
+			ContextB = new(provider.Object);
+			ContextA.Initialize();
+			ContextA.AddBackend(Backend(recordCalls: true));
+			Assert.IsTrue(ContextA.InitializeBackends());
+			ContextB.Initialize();
+			ContextB.AddBackend(Backend(recordCalls: false));
+			Assert.IsTrue(ContextB.InitializeBackends());
+			Assert.AreEqual(B, BackendModuleCurrent);
+			CallsOfA.Clear();
+		}
+
+		private IImGuiBackend Backend(bool recordCalls)
+		{
+			Mock<IImGuiBackend> backend = new();
+			backend.Setup(x => x.SetCurrentContext(It.IsAny<nint>())).Callback<nint>(c => BackendModuleCurrent = c);
+			backend.Setup(x => x.Initialize()).Returns(true);
+			if (recordCalls)
+			{
+				backend.Setup(x => x.NewFrame()).Callback(() => CallsOfA.Add((nameof(IImGuiBackend.NewFrame), BackendModuleCurrent)));
+				backend.Setup(x => x.RenderDrawData(It.IsAny<nint>())).Callback(() => CallsOfA.Add((nameof(IImGuiBackend.RenderDrawData), BackendModuleCurrent)));
+				backend.Setup(x => x.Shutdown()).Callback(() => CallsOfA.Add((nameof(IImGuiBackend.Shutdown), BackendModuleCurrent)));
+			}
+
+			return backend.Object;
+		}
+	}
+
+	[TestMethod]
+	public void Frame_OnAContextAfterAnotherInitializedItsBackends_RunsTheBackendsAgainstItsOwnContext()
+	{
+		TwoContextsSharingABackendModule setup = new(_mockProvider);
+
+		setup.ContextA.BeginFrame();
+		setup.ContextA.EndFrame();
+
+		Assert.AreSequenceEqual(
+			new List<(string, nint)>
+			{
+				(nameof(IImGuiBackend.NewFrame), TwoContextsSharingABackendModule.A),
+				(nameof(IImGuiBackend.RenderDrawData), TwoContextsSharingABackendModule.A),
+			},
+			setup.CallsOfA,
+			"A's backend ran against another context.");
+	}
+
+	[TestMethod]
+	public void Dispose_ShutsBackendsDownAgainstItsOwnContext_AndLeavesNoneOnTheDestroyedContext()
+	{
+		TwoContextsSharingABackendModule setup = new(_mockProvider);
+
+		setup.ContextA.Dispose();
+
+		Assert.AreSequenceEqual(
+			new List<(string, nint)> { (nameof(IImGuiBackend.Shutdown), TwoContextsSharingABackendModule.A) },
+			setup.CallsOfA,
+			"A's backend shut down against another context.");
+		Assert.AreEqual(TwoContextsSharingABackendModule.B, setup.BackendModuleCurrent, "The backends were left on A's destroyed context.");
+		Assert.AreEqual(TwoContextsSharingABackendModule.B, setup.ProviderCurrent);
+
+		setup.ContextB.Dispose();
+
+		Assert.AreEqual(nint.Zero, setup.BackendModuleCurrent, "The backends were left on B's destroyed context.");
+	}
+
+	[TestMethod]
+	public void Dispose_OfTheContextTheBackendsLastPointedAt_LeavesNoneOnIt()
+	{
+		TwoContextsSharingABackendModule setup = new(_mockProvider);
+		setup.ContextA.BeginFrame();
+		setup.ContextA.EndFrame();
+
+		setup.ContextB.Dispose();
+		setup.ContextA.Dispose();
+
+		Assert.AreEqual(nint.Zero, setup.BackendModuleCurrent, "The backends were left on a destroyed context.");
+		Assert.AreEqual(TwoContextsSharingABackendModule.A, setup.CallsOfA[^1].Context, "A's backend shut down against another context.");
+	}
+
+	/// <summary>
 	/// Disposing the context that is already current leaves no context current, as destroying it does.
 	/// </summary>
 	[TestMethod]
