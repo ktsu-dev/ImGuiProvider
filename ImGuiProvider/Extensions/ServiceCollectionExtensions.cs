@@ -20,7 +20,7 @@ public static class ServiceCollectionExtensions
 	public static IServiceCollection AddImGui(this IServiceCollection services)
 	{
 		services.AddSingleton<IImGuiProvider, HexaNetImGuiProvider>();
-		services.AddTransient<ImGuiContext>();
+		services.AddTransient(CreateContext);
 
 		return services;
 	}
@@ -35,7 +35,7 @@ public static class ServiceCollectionExtensions
 		where TProvider : class, IImGuiProvider
 	{
 		services.AddSingleton<IImGuiProvider, TProvider>();
-		services.AddTransient<ImGuiContext>();
+		services.AddTransient(CreateContext);
 
 		return services;
 	}
@@ -51,12 +51,39 @@ public static class ServiceCollectionExtensions
 		Func<IServiceProvider, IImGuiProvider> factory)
 	{
 		services.AddSingleton(factory);
-		services.AddTransient<ImGuiContext>();
+		services.AddTransient(CreateContext);
 
 		return services;
 	}
 
-	// Backend extension methods can be added here when specific backend implementations are available
+	/// <summary>
+	/// Creates a context after every backend registered with <c>AddImGuiBackend</c>. The container
+	/// disposes what it created in reverse order of creation, so a context created before its
+	/// backends was disposed after them, and then shut down backends that were already disposed
+	/// (#120). Creating the backends first makes the container dispose the context first, which
+	/// shuts the backends down while they are still alive. Only the singletons registered with
+	/// <c>AddImGuiBackend</c> are created here: a backend registered some other way, such as a
+	/// transient one, is left to its own registration, since resolving it would build an instance
+	/// nobody uses.
+	/// </summary>
+	private static ImGuiContext CreateContext(IServiceProvider serviceProvider)
+	{
+		foreach (RegisteredBackend registered in serviceProvider.GetServices<RegisteredBackend>())
+		{
+			_ = registered.Backend;
+		}
+
+		return new ImGuiContext(serviceProvider.GetRequiredService<IImGuiProvider>());
+	}
+
+	/// <summary>
+	/// Records a backend registered with <c>AddImGuiBackend</c>, so <see cref="CreateContext"/> can
+	/// create it before the context.
+	/// </summary>
+	private sealed class RegisteredBackend(IImGuiBackend backend)
+	{
+		public IImGuiBackend Backend { get; } = backend;
+	}
 
 	/// <summary>
 	/// Adds a custom backend as a singleton. The backend can be resolved as <typeparamref name="TBackend"/>, as
@@ -107,6 +134,8 @@ public static class ServiceCollectionExtensions
 	private static void AddBackendForwards<TBackend>(IServiceCollection services)
 		where TBackend : class, IImGuiBackend
 	{
+		services.AddSingleton(serviceProvider => new RegisteredBackend(serviceProvider.GetRequiredService<TBackend>()));
+
 		if (typeof(TBackend) != typeof(IImGuiBackend))
 		{
 			services.AddSingleton<IImGuiBackend>(serviceProvider => serviceProvider.GetRequiredService<TBackend>());
