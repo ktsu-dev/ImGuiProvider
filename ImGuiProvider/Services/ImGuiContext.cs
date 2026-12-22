@@ -107,6 +107,13 @@ public class ImGuiContext(IImGuiProvider provider) : IDisposable
 	/// <summary>
 	/// Initialize all backends
 	/// </summary>
+	/// <remarks>
+	/// A backend this context already initialized is not initialized again, so calling this a
+	/// second time initializes only backends added since. If a backend fails to initialize, the
+	/// backends this context initialized are shut down again, in reverse order, and none is left
+	/// initialized (#74). Stock Dear ImGui backends assert when initialized twice or shut down
+	/// without a successful initialization, so neither happens here.
+	/// </remarks>
 	/// <returns>True if all backends initialized successfully</returns>
 	/// <exception cref="ObjectDisposedException">The context has been disposed.</exception>
 	public bool InitializeBackends()
@@ -115,6 +122,11 @@ public class ImGuiContext(IImGuiProvider provider) : IDisposable
 
 		foreach (IImGuiBackend backend in _backends)
 		{
+			if (_initializedBackends.Contains(backend))
+			{
+				continue;
+			}
+
 			if (Context != nint.Zero)
 			{
 				backend.SetCurrentContext(Context);
@@ -122,12 +134,41 @@ public class ImGuiContext(IImGuiProvider provider) : IDisposable
 
 			if (!backend.Initialize())
 			{
+				ShutDownInitializedBackends();
 				return false;
 			}
 
 			_initializedBackends.Add(backend);
 		}
 		return true;
+	}
+
+	/// <summary>
+	/// Shuts down every backend this context initialized, in reverse order of addition, with this
+	/// context current, and forgets that they were initialized. The backends stay attached.
+	/// </summary>
+	private void ShutDownInitializedBackends()
+	{
+		if (Context != nint.Zero && _initializedBackends.Count > 0)
+		{
+			_provider.SetCurrentContext(Context);
+		}
+
+		for (int i = _backends.Count - 1; i >= 0; i--)
+		{
+			IImGuiBackend backend = _backends[i];
+			if (!_initializedBackends.Remove(backend))
+			{
+				continue;
+			}
+
+			if (Context != nint.Zero)
+			{
+				backend.SetCurrentContext(Context);
+			}
+
+			backend.Shutdown();
+		}
 	}
 
 	/// <summary>
@@ -234,8 +275,15 @@ public class ImGuiContext(IImGuiProvider provider) : IDisposable
 		// disposes them, and disposing them here as well disposed each one twice.
 		nint restored = previous != destroyed ? previous : nint.Zero;
 		List<IImGuiBackend> detached = [.. _backends];
+		// Only backends this context initialized are shut down: a backend that never initialized,
+		// or whose Initialize failed, has nothing to shut down, and stock ImGui backends assert (#74).
 		foreach (IImGuiBackend backend in detached)
 		{
+			if (!_initializedBackends.Contains(backend))
+			{
+				continue;
+			}
+
 			if (destroyed != nint.Zero)
 			{
 				backend.SetCurrentContext(destroyed);
