@@ -89,6 +89,56 @@ public class ImGuiContextTests
 	}
 
 	[TestMethod]
+	public void AddBackend_SameBackendTwice_RunsItOncePerCall()
+	{
+		nint fakeContext = 0x1234;
+		_mockProvider.Setup(p => p.CreateContext()).Returns(fakeContext);
+		Mock<IPlatformBackend> combined = new();
+		IRendererBackend asRenderer = combined.As<IRendererBackend>().Object;
+		Assert.AreSame<IImGuiBackend>(combined.Object, asRenderer);
+		combined.Setup(b => b.Initialize()).Returns(true);
+
+		ImGuiContext context = new(_mockProvider.Object);
+		context.Initialize();
+		context.AddBackend(combined.Object);
+		context.AddBackend(asRenderer);
+		Assert.IsTrue(context.InitializeBackends());
+		context.BeginFrame();
+		context.EndFrame();
+		context.Dispose();
+
+		combined.Verify(b => b.Initialize(), Times.Once);
+		combined.Verify(b => b.NewFrame(), Times.Once);
+		combined.Verify(b => b.RenderDrawData(It.IsAny<nint>()), Times.Once);
+		combined.Verify(b => b.Shutdown(), Times.Once);
+	}
+
+	[TestMethod]
+	public void RemoveBackend_AfterAddingItTwice_LeavesItUncalled()
+	{
+		nint fakeContext = 0x1234;
+		_mockProvider.Setup(p => p.CreateContext()).Returns(fakeContext);
+		Mock<IImGuiBackend> backend = new();
+		backend.Setup(b => b.Initialize()).Returns(true);
+
+		ImGuiContext context = new(_mockProvider.Object);
+		context.Initialize();
+		context.AddBackend(backend.Object);
+		context.AddBackend(backend.Object);
+		Assert.IsTrue(context.InitializeBackends());
+		context.RemoveBackend(backend.Object);
+		backend.Invocations.Clear();
+
+		context.BeginFrame();
+		context.EndFrame();
+		context.Dispose();
+
+		backend.Verify(b => b.NewFrame(), Times.Never);
+		backend.Verify(b => b.RenderDrawData(It.IsAny<nint>()), Times.Never);
+		backend.Verify(b => b.Shutdown(), Times.Never);
+	}
+
+	[TestMethod]
 	public void AddBackend_ThrowsOnNull()
 	{
 		using ImGuiContext context = new(_mockProvider.Object);
