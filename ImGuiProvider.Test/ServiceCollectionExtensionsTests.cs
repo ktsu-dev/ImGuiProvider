@@ -180,7 +180,7 @@ public class ServiceCollectionExtensionsTests
 		services.AddImGuiBackend<MockPlatformAndRendererBackend>();
 		services.AddImGuiBackend(_ => new MockBackend());
 
-		Assert.HasCount(6, services);
+		Assert.HasCount(8, services);
 		Assert.IsTrue(services.All(d => d.Lifetime == ServiceLifetime.Singleton));
 	}
 
