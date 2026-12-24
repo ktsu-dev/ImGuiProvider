@@ -1,6 +1,7 @@
-## v2.1.5-pre.1 (prerelease)
+## v2.1.5 (patch)
 
 Changes since v2.1.4:
 
-- Bump Polyfill from 12.0.0 to 12.1.0 (dependabot[bot])
+- Add a backend to a context only once [patch] (Claude)
+- Create AddImGuiBackend backends before the context, so the container shuts them down first [patch] (Claude)
 
