@@ -68,10 +68,10 @@ Implementations/HexaNet/HexaNetImGuiProvider.cs <- Hexa.NET.ImGui wrapper
 `ImGuiContext` orchestrates the render loop:
 1. `Initialize()` - creates ImGui context via provider
 2. `AddBackend()` - registers platform/renderer backends
-3. `InitializeBackends()` - initializes all backends
+3. `InitializeBackends()` - initializes the backends not yet initialized. If one fails, the ones this context initialized are shut down again in reverse order and it returns false (#74)
 4. `BeginFrame()` - sets context, calls `NewFrame()` on backends then provider
 5. `EndFrame()` - calls `Render()`, gets draw data, renders via backends, updates platform windows
-6. `Dispose()` - shuts down backends and destroys the native context. It does not dispose the provider or the backends: the provider is a singleton shared by every context, and the container owns both
+6. `Dispose()` - shuts down the backends this context initialized (never one that didn't initialize) and destroys the native context. It does not dispose the provider or the backends: the provider is a singleton shared by every context, and the container owns both
 
 ### Unsafe Code
 

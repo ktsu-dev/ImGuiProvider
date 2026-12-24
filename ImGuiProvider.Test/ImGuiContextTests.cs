@@ -281,10 +281,12 @@ public class ImGuiContextTests
 		nint fakeContext = 0x1234;
 		_mockProvider.Setup(p => p.CreateContext()).Returns(fakeContext);
 		Mock<IImGuiBackend> mockBackend = new();
+		mockBackend.Setup(b => b.Initialize()).Returns(true);
 
 		ImGuiContext context = new(_mockProvider.Object);
 		context.Initialize();
 		context.AddBackend(mockBackend.Object);
+		Assert.IsTrue(context.InitializeBackends());
 		context.Dispose();
 
 		mockBackend.Verify(b => b.Shutdown(), Times.Once);
@@ -319,6 +321,7 @@ public class ImGuiContextTests
 	public void Dispose_OfTheContainerDisposesEachBackendOnce()
 	{
 		Mock<IImGuiBackend> mockBackend = new();
+		mockBackend.Setup(b => b.Initialize()).Returns(true);
 		ServiceCollection services = new();
 		services.AddImGui(_ => _mockProvider.Object);
 		services.AddTransient(_ => mockBackend.Object);
@@ -327,6 +330,7 @@ public class ImGuiContextTests
 		{
 			ImGuiContext context = container.GetRequiredService<ImGuiContext>();
 			context.AddBackend(container.GetRequiredService<IImGuiBackend>());
+			Assert.IsTrue(context.InitializeBackends());
 			context.Dispose();
 
 			mockBackend.Verify(b => b.Shutdown(), Times.Once);
@@ -334,6 +338,86 @@ public class ImGuiContextTests
 		}
 
 		mockBackend.Verify(b => b.Dispose(), Times.Once);
+	}
+
+	[TestMethod]
+	public void Dispose_DoesNotShutDownABackendThatNeverInitialized()
+	{
+		_mockProvider.Setup(p => p.CreateContext()).Returns(0x1234);
+		Mock<IImGuiBackend> neverInitialized = new();
+
+		ImGuiContext context = new(_mockProvider.Object);
+		context.Initialize();
+		context.AddBackend(neverInitialized.Object);
+		context.Dispose();
+
+		neverInitialized.Verify(b => b.Shutdown(), Times.Never);
+	}
+
+	[TestMethod]
+	public void InitializeBackends_WhenOneFails_ShutsDownTheOnesItInitializedInReverseOrder()
+	{
+		_mockProvider.Setup(p => p.CreateContext()).Returns(0x1234);
+		List<string> calls = [];
+		Mock<IImGuiBackend> platform = RecordingMock("platform", initializes: true, calls);
+		Mock<IImGuiBackend> renderer = RecordingMock("renderer", initializes: true, calls);
+		Mock<IImGuiBackend> failing = RecordingMock("failing", initializes: false, calls);
+		Mock<IImGuiBackend> later = RecordingMock("later", initializes: true, calls);
+
+		ImGuiContext context = new(_mockProvider.Object);
+		context.Initialize();
+		context.AddBackend(platform.Object);
+		context.AddBackend(renderer.Object);
+		context.AddBackend(failing.Object);
+		context.AddBackend(later.Object);
+
+		Assert.IsFalse(context.InitializeBackends());
+		Assert.AreSequenceEqual(
+			new List<string>
+			{
+				"platform.Initialize", "renderer.Initialize", "failing.Initialize",
+				"renderer.Shutdown", "platform.Shutdown",
+			},
+			calls);
+
+		calls.Clear();
+		context.Dispose();
+
+		Assert.IsEmpty(calls, $"Dispose shut down backends the failed initialization had already rolled back: {string.Join(", ", calls)}");
+	}
+
+	[TestMethod]
+	public void InitializeBackends_CalledAgain_InitializesOnlyBackendsAddedSince()
+	{
+		_mockProvider.Setup(p => p.CreateContext()).Returns(0x1234);
+		List<string> calls = [];
+		Mock<IImGuiBackend> first = RecordingMock("first", initializes: true, calls);
+		Mock<IImGuiBackend> second = RecordingMock("second", initializes: true, calls);
+
+		ImGuiContext context = new(_mockProvider.Object);
+		context.Initialize();
+		context.AddBackend(first.Object);
+		Assert.IsTrue(context.InitializeBackends());
+		Assert.IsTrue(context.InitializeBackends());
+		context.AddBackend(second.Object);
+		Assert.IsTrue(context.InitializeBackends());
+		context.Dispose();
+
+		Assert.AreSequenceEqual(
+			new List<string> { "first.Initialize", "second.Initialize", "first.Shutdown", "second.Shutdown" },
+			calls);
+	}
+
+	private static Mock<IImGuiBackend> RecordingMock(string name, bool initializes, List<string> calls)
+	{
+		Mock<IImGuiBackend> backend = new();
+		backend.Setup(b => b.Initialize()).Returns(() =>
+		{
+			calls.Add($"{name}.Initialize");
+			return initializes;
+		});
+		backend.Setup(b => b.Shutdown()).Callback(() => calls.Add($"{name}.Shutdown"));
+		return backend;
 	}
 
 	[TestMethod]
@@ -425,12 +509,14 @@ public class ImGuiContextTests
 
 		List<nint> currentAtShutdown = [];
 		Mock<IImGuiBackend> backendOfA = new();
+		backendOfA.Setup(x => x.Initialize()).Returns(true);
 		backendOfA.Setup(x => x.Shutdown()).Callback(() => currentAtShutdown.Add(current));
 
 		ImGuiContext contextA = new(_mockProvider.Object);
 		using ImGuiContext contextB = new(_mockProvider.Object);
 		contextA.Initialize();
 		contextA.AddBackend(backendOfA.Object);
+		Assert.IsTrue(contextA.InitializeBackends());
 		contextB.Initialize();
 		Assert.AreEqual(b, current);
 
