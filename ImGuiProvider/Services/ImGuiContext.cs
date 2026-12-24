@@ -58,6 +58,12 @@ public class ImGuiContext(IImGuiProvider provider) : IDisposable
 	/// <summary>
 	/// Add a backend to this context
 	/// </summary>
+	/// <remarks>
+	/// Adding a backend that this context already holds does nothing. A backend that is both a
+	/// platform and a renderer backend is one object, resolved once as <see cref="IPlatformBackend"/>
+	/// and once as <see cref="IRendererBackend"/>, and it must be initialized, run each frame and
+	/// shut down once, not once per service type it was added under.
+	/// </remarks>
 	/// <param name="backend">Backend to add</param>
 	/// <exception cref="ObjectDisposedException">The context has been disposed.</exception>
 	public void AddBackend(IImGuiBackend backend)
@@ -65,6 +71,11 @@ public class ImGuiContext(IImGuiProvider provider) : IDisposable
 		ObjectDisposedException.ThrowIf(_disposed, this);
 
 		Ensure.NotNull(backend);
+
+		if (_backends.Contains(backend, ReferenceEqualityComparer.Instance))
+		{
+			return;
+		}
 
 		_backends.Add(backend);
 
