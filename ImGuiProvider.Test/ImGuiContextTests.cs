@@ -287,6 +287,57 @@ public class ImGuiContextTests
 	}
 
 	[TestMethod]
+	public void Dispose_OfTheContainerShutsBackendsDownBeforeDisposingThem()
+	{
+		// The README resolves the context before the backends. The container disposes in reverse
+		// order of creation, so it used to dispose the backends first and the context then shut
+		// down backends that were already disposed (#120).
+		_mockProvider.Setup(p => p.CreateContext()).Returns(0x1234);
+		List<string> events = [];
+		ServiceCollection services = new();
+		services.AddImGui(_ => _mockProvider.Object);
+		services.AddImGuiBackend(_ => new RecordingPlatformBackend("platform", events));
+		services.AddImGuiBackend(_ => new RecordingRendererBackend("renderer", events));
+
+		using (ServiceProvider container = services.BuildServiceProvider())
+		{
+			ImGuiContext context = container.GetRequiredService<ImGuiContext>();
+			context.Initialize();
+			context.AddBackend(container.GetRequiredService<IPlatformBackend>());
+			context.AddBackend(container.GetRequiredService<IRendererBackend>());
+			Assert.IsTrue(context.InitializeBackends());
+		}
+
+		string[] names = ["platform", "renderer"];
+		foreach (string name in names)
+		{
+			int shutdown = events.IndexOf($"{name}.Shutdown");
+			Assert.IsGreaterThanOrEqualTo(0, shutdown, $"{name} was not shut down before it was disposed: {string.Join(", ", events)}");
+			int disposed = events.IndexOf($"{name}.Dispose");
+			Assert.IsGreaterThanOrEqualTo(0, disposed, $"{name} was never disposed");
+			Assert.IsLessThan(disposed, shutdown, $"{name} was shut down after it was disposed: {string.Join(", ", events)}");
+		}
+	}
+
+	[TestMethod]
+	public void Resolving_TheContextLeavesTransientBackendsUncreated()
+	{
+		int created = 0;
+		ServiceCollection services = new();
+		services.AddImGui(_ => _mockProvider.Object);
+		services.AddTransient<IImGuiBackend>(_ =>
+		{
+			created++;
+			return new RecordingPlatformBackend("transient", []);
+		});
+
+		using ServiceProvider container = services.BuildServiceProvider();
+		_ = container.GetRequiredService<ImGuiContext>();
+
+		Assert.AreEqual(0, created);
+	}
+
+	[TestMethod]
 	public void Dispose_SafeToCallTwice()
 	{
 		nint fakeContext = 0x1234;
@@ -611,5 +662,36 @@ public class ImGuiContextTests
 	{
 		using ImGuiContext context = new(_mockProvider.Object);
 		context.RemoveBackend(null!);
+	}
+	private class RecordingBackend(string name, List<string> events) : IImGuiBackend
+	{
+		private bool _disposed;
+
+		public string Name => name;
+		public bool Initialize() => true;
+		public void Shutdown() => events.Add(_disposed ? $"{name}.Shutdown(after dispose)" : $"{name}.Shutdown");
+		public void NewFrame() { }
+		public void RenderDrawData(nint drawData) { }
+		public void SetCurrentContext(nint context) { }
+
+		public void Dispose()
+		{
+			if (!_disposed)
+			{
+				_disposed = true;
+				events.Add($"{name}.Dispose");
+			}
+		}
+	}
+
+	private sealed class RecordingPlatformBackend(string name, List<string> events) : RecordingBackend(name, events), IPlatformBackend
+	{
+		public void ProcessEvents() { }
+	}
+
+	private sealed class RecordingRendererBackend(string name, List<string> events) : RecordingBackend(name, events), IRendererBackend
+	{
+		public bool CreateDeviceObjects() => true;
+		public void InvalidateDeviceObjects() { }
 	}
 }

@@ -73,7 +73,9 @@ while (running)
 }
 
 // Shuts down the backends and destroys the ImGui context. The provider and the backends
-// belong to the container, which disposes them when it is disposed.
+// belong to the container, which disposes them when it is disposed. If this call is skipped,
+// for example because an exception left the loop, disposing the container disposes the
+// context before the backends registered with AddImGuiBackend, so they are shut down first.
 context.Dispose();
 ```
 
