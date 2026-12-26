@@ -442,6 +442,69 @@ public class ImGuiContextTests
 	}
 
 	/// <summary>
+	/// Two contexts on one shared provider, with B initialized last. Before ktsu-dev/ImGuiProvider#100
+	/// A's backends initialized against whichever context was current, so they attached to B's io.
+	/// </summary>
+	[TestMethod]
+	public void InitializeBackends_InitializesWithItsOwnContextCurrent_AndLeavesTheOtherCurrent()
+	{
+		nint a = 0x1000;
+		nint b = 0x2000;
+		nint current = nint.Zero;
+		_mockProvider.SetupSequence(p => p.CreateContext()).Returns(a).Returns(b);
+		_mockProvider.Setup(p => p.GetCurrentContext()).Returns(() => current);
+		_mockProvider.Setup(p => p.SetCurrentContext(It.IsAny<nint>())).Callback<nint>(c => current = c);
+
+		List<nint> currentAtInitialize = [];
+		Mock<IImGuiBackend> platformOfA = new();
+		platformOfA.Setup(x => x.Initialize()).Callback(() => currentAtInitialize.Add(current)).Returns(true);
+		Mock<IImGuiBackend> rendererOfA = new();
+		rendererOfA.Setup(x => x.Initialize()).Callback(() => currentAtInitialize.Add(current)).Returns(true);
+
+		using ImGuiContext contextA = new(_mockProvider.Object);
+		using ImGuiContext contextB = new(_mockProvider.Object);
+		contextA.Initialize();
+		contextA.AddBackend(platformOfA.Object);
+		contextA.AddBackend(rendererOfA.Object);
+		contextB.Initialize();
+		Assert.AreEqual(b, current);
+
+		Assert.IsTrue(contextA.InitializeBackends());
+
+		Assert.AreSequenceEqual(new List<nint> { a, a }, currentAtInitialize, "A's backends initialized against another context.");
+		Assert.AreEqual(b, current, "B is no longer current after initializing A's backends.");
+	}
+
+	/// <summary>
+	/// A backend that fails to initialize still leaves the previously current context current.
+	/// </summary>
+	[TestMethod]
+	public void InitializeBackends_WhenABackendFails_LeavesTheOtherContextCurrent()
+	{
+		nint a = 0x1000;
+		nint b = 0x2000;
+		nint current = nint.Zero;
+		_mockProvider.SetupSequence(p => p.CreateContext()).Returns(a).Returns(b);
+		_mockProvider.Setup(p => p.GetCurrentContext()).Returns(() => current);
+		_mockProvider.Setup(p => p.SetCurrentContext(It.IsAny<nint>())).Callback<nint>(c => current = c);
+
+		nint currentAtInitialize = nint.Zero;
+		Mock<IImGuiBackend> backendOfA = new();
+		backendOfA.Setup(x => x.Initialize()).Callback(() => currentAtInitialize = current).Returns(false);
+
+		using ImGuiContext contextA = new(_mockProvider.Object);
+		using ImGuiContext contextB = new(_mockProvider.Object);
+		contextA.Initialize();
+		contextA.AddBackend(backendOfA.Object);
+		contextB.Initialize();
+
+		Assert.IsFalse(contextA.InitializeBackends());
+
+		Assert.AreEqual(a, currentAtInitialize);
+		Assert.AreEqual(b, current);
+	}
+
+	/// <summary>
 	/// Two contexts on one provider whose backends share one native module, which, like the
 	/// Hexa.NET.ImGui backends, has a single current context of its own that
 	/// <see cref="IImGuiBackend.SetCurrentContext"/> sets. Before ktsu-dev/ImGuiProvider#110 only
