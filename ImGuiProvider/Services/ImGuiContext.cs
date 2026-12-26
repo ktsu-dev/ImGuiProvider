@@ -98,11 +98,18 @@ public class ImGuiContext(IImGuiProvider provider) : IDisposable
 	/// <param name="backend">Backend to remove</param>
 	public void RemoveBackend(IImGuiBackend backend)
 	{
-		if (backend == null || !_backends.Remove(backend))
+		if (backend is null)
 		{
 			return;
 		}
 
+		int index = _backends.FindIndex(item => ReferenceEquals(item, backend));
+		if (index < 0)
+		{
+			return;
+		}
+
+		_backends.RemoveAt(index);
 		if (_initializedBackends.Remove(backend))
 		{
 			if (Context != nint.Zero)

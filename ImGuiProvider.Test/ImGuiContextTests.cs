@@ -692,6 +692,34 @@ public class ImGuiContextTests
 	}
 
 	[TestMethod]
+	public void RemoveBackend_RemovesOnlyTheRequestedInstance()
+	{
+		Mock<IImGuiBackend> first = new();
+		Mock<IImGuiBackend> second = new();
+		first.Setup(b => b.Equals(second.Object)).Returns(true);
+		second.Setup(b => b.Equals(first.Object)).Returns(true);
+		first.Setup(b => b.Initialize()).Returns(true);
+		second.Setup(b => b.Initialize()).Returns(true);
+		Assert.AreNotSame(first.Object, second.Object);
+		Assert.IsTrue(first.Object.Equals(second.Object));
+
+		_mockProvider.Setup(p => p.CreateContext()).Returns(0x1234);
+		using ImGuiContext context = new(_mockProvider.Object);
+		Assert.IsTrue(context.Initialize());
+		context.AddBackend(first.Object);
+		context.AddBackend(second.Object);
+		Assert.IsTrue(context.InitializeBackends());
+		context.RemoveBackend(second.Object);
+		context.BeginFrame();
+		context.EndFrame();
+
+		first.Verify(b => b.NewFrame(), Times.Once);
+		second.Verify(b => b.NewFrame(), Times.Never);
+		first.Verify(b => b.Shutdown(), Times.Never);
+		second.Verify(b => b.Shutdown(), Times.Once);
+	}
+
+	[TestMethod]
 	public void RemoveBackend_OfABackendNotInTheContextDoesNothing()
 	{
 		Mock<IImGuiBackend> added = new();
