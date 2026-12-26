@@ -56,7 +56,7 @@ public class ImGuiContext(IImGuiProvider provider) : IDisposable
 	}
 
 	/// <summary>
-	/// Add a backend instance to this context if it is not already attached
+	/// Add a backend to this context
 	/// </summary>
 	/// <param name="backend">Backend to add</param>
 	/// <exception cref="ObjectDisposedException">The context has been disposed.</exception>
@@ -65,11 +65,6 @@ public class ImGuiContext(IImGuiProvider provider) : IDisposable
 		ObjectDisposedException.ThrowIf(_disposed, this);
 
 		Ensure.NotNull(backend);
-
-		if (_backends.Any(item => ReferenceEquals(item, backend)))
-		{
-			return;
-		}
 
 		_backends.Add(backend);
 
