@@ -1,6 +1,6 @@
-## v2.1.6-pre.1 (prerelease)
+## v2.1.6 (patch)
 
 Changes since v2.1.5:
 
-- Bump the ktsu group with 9 updates (dependabot[bot])
+- Make the context current while its backends initialize [patch] (Claude)
 
