@@ -1,8 +1,7 @@
-## v2.1.7 (patch)
+## v2.1.8-pre.1 (prerelease)
 
-Changes since v2.1.6:
+Changes since v2.1.7:
 
-- Merge remote-tracking branch 'refs/remotes/origin/main' into claude/imguiprovider-74-backend-init-tracking ([@matt-edmondson](https://github.com/matt-edmondson))
-- Merge main into claude/imguiprovider-74-backend-init-tracking (Claude)
-- Shut down only backends the context initialized, and roll back a partial InitializeBackends [patch] (Claude)
+- Bump Polyfill from 12.1.0 to 12.2.0 (dependabot[bot])
+- Pin ktsu SDKs to one version (github-actions[bot])
 
