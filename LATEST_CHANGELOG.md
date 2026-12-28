@@ -1,6 +1,6 @@
-## v2.1.5-pre.1 (prerelease)
+## v2.1.6 (patch)
 
-Changes since v2.1.4:
+Changes since v2.1.5:
 
-- Bump Polyfill from 12.0.0 to 12.1.0 (dependabot[bot])
+- Make the context current while its backends initialize [patch] (Claude)
 

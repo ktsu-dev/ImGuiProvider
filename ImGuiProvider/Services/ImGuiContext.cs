@@ -124,6 +124,11 @@ public class ImGuiContext(IImGuiProvider provider) : IDisposable
 	/// backends this context initialized are shut down again, in reverse order, and none is left
 	/// initialized (#74). Stock Dear ImGui backends assert when initialized twice or shut down
 	/// without a successful initialization, so neither happens here.
+	///
+	/// Backends initialize through the current ImGui context, so this context is made current while
+	/// they do. Otherwise, with several contexts on the shared provider, a backend attached itself to
+	/// whichever context was current, such as another window's (#100). Whichever context was current
+	/// before is current again afterwards, whether or not every backend initialized.
 	/// </remarks>
 	/// <returns>True if all backends initialized successfully</returns>
 	/// <exception cref="ObjectDisposedException">The context has been disposed.</exception>
@@ -131,6 +136,28 @@ public class ImGuiContext(IImGuiProvider provider) : IDisposable
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
 
+		if (Context == nint.Zero)
+		{
+			return InitializeEachBackend();
+		}
+
+		nint previous = _provider.GetCurrentContext();
+		_provider.SetCurrentContext(Context);
+		try
+		{
+			return InitializeEachBackend();
+		}
+		finally
+		{
+			if (previous != Context)
+			{
+				_provider.SetCurrentContext(previous);
+			}
+		}
+	}
+
+	private bool InitializeEachBackend()
+	{
 		foreach (IImGuiBackend backend in _backends)
 		{
 			if (_initializedBackends.Contains(backend))
