@@ -20,6 +20,11 @@ public interface IImGuiBackend : IDisposable
 	/// <summary>
 	/// Shutdown the backend
 	/// </summary>
+	/// <remarks>
+	/// <see cref="Services.ImGuiContext"/> calls this only after <see cref="Initialize"/> returned
+	/// true, and at most once per successful initialization. It does not call <see cref="Initialize"/>
+	/// again on a backend it already initialized.
+	/// </remarks>
 	public void Shutdown();
 
 	/// <summary>
